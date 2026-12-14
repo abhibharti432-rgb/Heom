@@ -1,23 +1,36 @@
 package com.heom.assistant
 
 import android.content.Context
-import android.content.Intent
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import org.vosk.android.RecognitionListener
+import org.vosk.android.SpeechService
+import org.vosk.android.StorageService
 import java.util.Locale
 
 class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
     private var tts: TextToSpeech? = null
-    private var sr: SpeechRecognizer? = null
+    private var model: Model? = null
+    private var svc: SpeechService? = null
+    private var loading = false
     var lang = "hi-IN"
 
     init {
         tts = TextToSpeech(ctx) { s ->
             if (s == TextToSpeech.SUCCESS) { tts?.language = Locale("hi", "IN"); onReady() }
         }
+        loadModel(null, null)
+    }
+
+    private fun loadModel(onLoaded: (() -> Unit)?, onFail: ((String) -> Unit)?) {
+        if (model != null) { onLoaded?.invoke(); return }
+        if (loading) return
+        loading = true
+        StorageService.unpack(ctx, "model-hi", "model",
+            { m -> model = m; loading = false; onLoaded?.invoke() },
+            { e -> loading = false; onFail?.invoke("Model load error: ${e.message}") })
     }
 
     fun voices() = tts?.voices?.filter { it.locale.language in listOf("hi", "en") }?.sortedBy { it.name } ?: emptyList()
@@ -30,33 +43,35 @@ class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
     }
 
     fun listen(onResult: (String) -> Unit, onError: (String) -> Unit, onState: (Boolean) -> Unit) {
-        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { onError("Speech recognition available nahi hai"); return }
+        val cbResult = onResult
+        val cbError = onError
         stop()
         tts?.stop()
-        sr = (if (android.os.Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else SpeechRecognizer.createSpeechRecognizer(ctx)).also { r ->
-            r.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(p: Bundle?) = onState(true)
-                override fun onResults(b: Bundle?) {
-                    onState(false)
-                    val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (t.isNullOrBlank()) onError("Kuch sunai nahi diya") else onResult(t)
+        val m = model
+        if (m == null) {
+            cbError("Model load ho raha hai, thodi der baad try karo")
+            loadModel(null, { msg -> cbError(msg) })
+            return
+        }
+        try {
+            val rec = Recognizer(m, 16000.0f)
+            svc = SpeechService(rec, 16000.0f)
+            onState(true)
+            svc?.startListening(object : RecognitionListener {
+                override fun onPartialResult(h: String?) {}
+                override fun onFinalResult(h: String?) {}
+                override fun onResult(h: String?) {
+                    val t = try { JSONObject(h ?: "").optString("text") } catch (e: Exception) { "" }
+                    if (t.isNotBlank()) { stop(); onState(false); cbResult(t) }
                 }
-                override fun onError(e: Int) { onState(false); onError("Speech error code $e") }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(v: Float) {}
-                override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onPartialResults(b: Bundle?) {}
-                override fun onEvent(t: Int, b: Bundle?) {}
-            })
-            r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false); putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            })
+                override fun onError(e: Exception?) { stop(); onState(false); cbError("Mic error: ${e?.message}") }
+                override fun onTimeout() { stop(); onState(false); cbError("Kuch sunai nahi diya") }
+            }, 8000)
+        } catch (e: Exception) {
+            onState(false); cbError("Mic error: ${e.message}")
         }
     }
 
-    fun stop() { sr?.cancel(); sr?.destroy(); sr = null }
-    fun shutdown() { stop(); tts?.shutdown() }
+    fun stop() { svc?.stop(); svc?.shutdown(); svc = null }
+    fun shutdown() { stop(); model?.close(); tts?.shutdown() }
 }
