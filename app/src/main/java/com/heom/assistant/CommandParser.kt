@@ -13,7 +13,7 @@ sealed class Cmd {
 
 object CommandParser {
     private val onW = listOf("on", "chalu", "jala", "jalao", "start", "open", "khol", "kholo", "enable")
-    private val offW = listOf("off", "band", "bandh", "bund", "bujha", "close", "stop", "disable", "बंद", "बुझा")
+    private val offW = listOf("off", "band", "bandh", "bund", "bujha", "close", "stop", "disable", "of", "ऑफ", "आफ", "बंद", "बुझा")
     private fun has(t: String, w: List<String>) = w.any { t.contains(it) }
 
     fun parse(raw: String): Cmd {

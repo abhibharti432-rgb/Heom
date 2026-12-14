@@ -36,7 +36,7 @@ class Actions(private val ctx: Context) {
     fun gallery() = start(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY))
         || start(Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI))
     fun settings() = start(Intent(Settings.ACTION_SETTINGS))
-    fun contacts() = start(Intent(Intent.ACTION_VIEW, Uri.parse("content://contacts/people/")))
+    fun contacts() = start(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS)) || start(Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI))
     fun openPackage(pkg: String): Boolean {
         val i = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         return start(i)
