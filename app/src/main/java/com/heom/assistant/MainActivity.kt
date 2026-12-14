@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
             Cmd.Contacts -> if (actions.contacts()) "OK $b, contacts khol raha hoon." else "$b, contacts nahi khule."
             Cmd.VolUp -> { actions.volume(true); "Ji $b, awaaz badha di." }
             Cmd.VolDown -> { actions.volume(false); "Ji $b, awaaz kam kar di." }
+            Cmd.CallMummy -> if (actions.callMummy()) "OK $b, mummy ko call laga raha hoon." else "$b, mummy ka contact nahi mila ya permission chahiye."
             Cmd.Time -> "$b, abhi ${actions.timeText()} ho rahe hain."
             Cmd.Date -> "$b, aaj ${actions.dateText()} hai."
             is Cmd.Alarm -> if (actions.setAlarm(c.h, c.m)) "OK $b, alarm set kar raha hoon." else "$b, alarm set nahi ho paaya."
@@ -99,7 +100,9 @@ class MainActivity : ComponentActivity() {
         val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             if (ok) begin() else status = "Microphone permission chahiye"
         }
+        val cperm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin() else perm.launch(Manifest.permission.RECORD_AUDIO) }
         fun onMic() {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) { cperm.launch(Manifest.permission.READ_CONTACTS); return }
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
             else perm.launch(Manifest.permission.RECORD_AUDIO)
         }

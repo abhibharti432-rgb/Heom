@@ -23,6 +23,7 @@ class Actions(private val ctx: Context) {
             c.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
     }
 
+    fun callMummy(): Boolean { if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false; for (n in listOf("mummy", "mammy", "mom", "मम्मी", "माँ")) { ctx.contentResolver.query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER), android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?", arrayOf("%" + n + "%"), null)?.use { if (it.moveToFirst()) return start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(it.getString(0))))) } }; return false }
     private fun start(i: Intent): Boolean = try {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx.startActivity(i); true
     } catch (e: Exception) { false }

@@ -5,7 +5,7 @@ sealed class Cmd {
     object Camera : Cmd(); object Gallery : Cmd(); object YouTube : Cmd()
     object WhatsApp : Cmd(); object Settings : Cmd(); object Contacts : Cmd()
     object VolUp : Cmd(); object VolDown : Cmd()
-    object Time : Cmd(); object Date : Cmd(); object Where : Cmd()
+    object Time : Cmd(); object Date : Cmd(); object Where : Cmd(); object CallMummy : Cmd()
     data class Alarm(val h: Int, val m: Int) : Cmd()
     data class OpenApp(val name: String) : Cmd()
     data class Unknown(val text: String) : Cmd()
@@ -19,6 +19,7 @@ object CommandParser {
     fun parse(raw: String): Cmd {
         val t = raw.lowercase().replace(Regex("(hey|hi|ok)?\\s*(om|ome|ओम)[,]?\\s*"), " ").trim()
         if (Regex("kahan ho|kaha ho|where are you|कहाँ हो").containsMatchIn(t)) return Cmd.Where
+        if (has(t, listOf("mummy", "mammy", "mamy", "mummi", "mom", "मम्मी", "मॉम")) && has(t, listOf("call", "lagao", "phone", "कॉल", "लगाओ", "फोन"))) return Cmd.CallMummy
         val torchWord = has(t, listOf("torch", "flashlight", "flash light", "light", "batti", "टॉर्च", "लाइट"))
         if (torchWord && !has(t, listOf("camera", "gallery"))) {
             return if (has(t, offW)) Cmd.TorchOff else Cmd.TorchOn
