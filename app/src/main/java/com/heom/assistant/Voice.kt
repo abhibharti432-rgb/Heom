@@ -33,7 +33,7 @@ class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { onError("Speech recognition available nahi hai"); return }
         stop()
         tts?.stop()
-        sr = SpeechRecognizer.createSpeechRecognizer(ctx).also { r ->
+        sr = (if (android.os.Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else SpeechRecognizer.createSpeechRecognizer(ctx)).also { r ->
             r.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(p: Bundle?) = onState(true)
                 override fun onResults(b: Bundle?) {
@@ -52,7 +52,7 @@ class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
             r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false); putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             })
         }
     }
