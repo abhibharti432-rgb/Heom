@@ -54,14 +54,14 @@ class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
             return
         }
         try {
-            val rec = Recognizer(m, 16000.0f)
+            val rec = Recognizer(m, 16000.0f, Grammar.json())
             svc = SpeechService(rec, 16000.0f)
             onState(true)
             svc?.startListening(object : RecognitionListener {
                 override fun onPartialResult(h: String?) {}
                 override fun onFinalResult(h: String?) {}
                 override fun onResult(h: String?) {
-                    val t = try { JSONObject(h ?: "").optString("text") } catch (e: Exception) { "" }
+                    val t = try { JSONObject(h ?: "").optString("text").replace("[unk]", "").trim() } catch (e: Exception) { "" }
                     if (t.isNotBlank()) { stop(); onState(false); cbResult(t) }
                 }
                 override fun onError(e: Exception?) { stop(); onState(false); cbError("Mic error: ${e?.message}") }
