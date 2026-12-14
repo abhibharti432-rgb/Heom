@@ -12,40 +12,47 @@ sealed class Cmd {
 }
 
 object CommandParser {
-    private val onW = listOf("on", "chalu", "jala", "jalao", "start", "open", "khol", "kholo", "enable")
-    private val offW = listOf("off", "band", "bandh", "bund", "bujha", "close", "stop", "disable", "of", "ऑफ", "आफ", "बंद", "बुझा")
+    private val offW = listOf("off", "band", "bandh", "bund", "bujha", "close", "stop", "disable", "of", "ऑफ", "आफ", "ऑफ़", "बंद", "बन्द", "बंध", "बुझा", "बुझाओ")
     private fun has(t: String, w: List<String>) = w.any { t.contains(it) }
+
+    private fun hn(s: String): String {
+        var r = s
+        listOf("ग्यारह" to "11", "बारह" to "12", "पांच" to "5", "पाँच" to "5", "तीन" to "3", "चार" to "4", "छह" to "6", "छः" to "6", "सात" to "7", "आठ" to "8", "दस" to "10", "नौ" to "9", "एक" to "1", "दो" to "2").forEach { r = r.replace(it.first, it.second) }
+        return r
+    }
 
     fun parse(raw: String): Cmd {
         val t = raw.lowercase().replace(Regex("(hey|hi|ok)?\\s*(om|ome|ओम)[,]?\\s*"), " ").trim()
-        if (Regex("kahan ho|kaha ho|where are you|कहाँ हो").containsMatchIn(t)) return Cmd.Where
-        if (has(t, listOf("mummy", "mammy", "mamy", "mummi", "mom", "मम्मी", "मॉम")) && has(t, listOf("call", "lagao", "phone", "कॉल", "लगाओ", "फोन"))) return Cmd.CallMummy
-        val torchWord = has(t, listOf("torch", "flashlight", "flash light", "light", "batti", "टॉर्च", "लाइट"))
-        if (torchWord && !has(t, listOf("camera", "gallery"))) {
+        if (Regex("kahan ho|kaha ho|where are you|कहाँ हो|कहां हो|कहा हो|कहाँ हैं|कहां हैं").containsMatchIn(t)) return Cmd.Where
+        if (has(t, listOf("mummy", "mammy", "mamy", "mummi", "mom", "मम्मी", "मॉम", "मामी", "ममी", "मम्मि", "मां", "माँ", "मोम")) && has(t, listOf("call", "lagao", "phone", "कॉल", "लगाओ", "फोन", "फ़ोन", "काल", "कोल", "बात"))) return Cmd.CallMummy
+        val torchWord = has(t, listOf("torch", "flashlight", "flash light", "light", "batti", "टॉर्च", "टोर्च", "टार्च", "तोर्च", "लाइट", "लाईट", "बत्ती"))
+        if (torchWord && !has(t, listOf("camera", "gallery", "कैमरा", "गैलरी"))) {
             return if (has(t, offW)) Cmd.TorchOff else Cmd.TorchOn
         }
-        if (has(t, listOf("alarm", "अलार्म"))) {
-            val m = Regex("(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm|baje|बजे)?").find(t)
+        if (has(t, listOf("alarm", "अलार्म", "अलारम"))) {
+            val tt = hn(t)
+            val m = Regex("(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm|baje|बजे)?").find(tt)
             if (m != null) {
                 var h = m.groupValues[1].toInt(); val mi = m.groupValues[2].ifEmpty { "0" }.toInt()
                 val ap = m.groupValues[3]
-                if (ap == "pm" && h < 12) h += 12
+                val pmHi = has(t, listOf("शाम", "रात", "दोपहर"))
+                if ((ap == "pm" || pmHi) && h < 12) h += 12
                 if (ap == "am" && h == 12) h = 0
                 if (h in 0..23 && mi in 0..59) return Cmd.Alarm(h, mi)
             }
         }
-        if (has(t, listOf("volume", "awaaz", "awaz", "आवाज़", "आवाज"))) {
-            return if (has(t, listOf("kam", "decrease", "down", "lower", "dheere", "कम"))) Cmd.VolDown else Cmd.VolUp
+        if (has(t, listOf("volume", "awaaz", "awaz", "आवाज़", "आवाज", "अवाज", "वॉल्यूम", "वोल्यूम"))) {
+            return if (has(t, listOf("kam", "decrease", "down", "lower", "dheere", "कम", "घटा", "धीरे", "नीचे"))) Cmd.VolDown else Cmd.VolUp
         }
-        if (has(t, listOf("time", "samay", "waqt", "baje hain", "टाइम", "समय"))) return Cmd.Time
-        if (has(t, listOf("date", "tarikh", "taarikh", "aaj kya din", "तारीख"))) return Cmd.Date
-        if (has(t, listOf("camera", "कैमरा"))) return Cmd.Camera
-        if (has(t, listOf("gallery", "photos", "गैलरी"))) return Cmd.Gallery
-        if (has(t, listOf("youtube", "यूट्यूब"))) return Cmd.YouTube
-        if (has(t, listOf("whatsapp", "व्हाट्सएप", "व्हाट्सऐप"))) return Cmd.WhatsApp
-        if (has(t, listOf("setting", "सेटिंग"))) return Cmd.Settings
-        if (has(t, listOf("contact", "कॉन्टैक्ट"))) return Cmd.Contacts
-        val app = Regex("(?:open|kholo|khol|chalao|start)\\s+(.+)|(.+?)\\s+(?:kholo|khol do|open karo|chalao)").find(t)
+        if (has(t, listOf("time", "samay", "waqt", "baje hain", "टाइम", "समय", "वक्त", "बजे हैं", "कितने बजे"))) return Cmd.Time
+        if (has(t, listOf("date", "tarikh", "taarikh", "aaj kya din", "तारीख", "तारिख", "डेट", "कौन सा दिन"))) return Cmd.Date
+        if (has(t, listOf("camera", "कैमरा", "कैमेरा", "केमरा"))) return Cmd.Camera
+        if (has(t, listOf("gallery", "photos", "गैलरी", "गेलरी", "फोटो", "फ़ोटो"))) return Cmd.Gallery
+        if (has(t, listOf("youtube", "यूट्यूब", "यू ट्यूब", "यु ट्यूब", "यूटूब"))) return Cmd.YouTube
+        if (has(t, listOf("whatsapp", "व्हाट्सएप", "व्हाट्सऐप", "वॉट्सऐप", "वाट्सएप", "वाट्सऐप", "व्हाट्स ऐप", "व्हाट्स एप"))) return Cmd.WhatsApp
+        if (has(t, listOf("setting", "सेटिंग", "सेटींग", "सैटिंग"))) return Cmd.Settings
+        if (has(t, listOf("contact", "कॉन्टैक्ट", "कांटेक्ट", "कॉन्टेक्ट", "कांटैक्ट", "संपर्क"))) return Cmd.Contacts
+        val app = Regex("(?:open|kholo|khol|chalao|start|ओपन)\\s+(.+)|(.+?)\\s+(?:kholo|khol do|open karo|chalao|खोलो|खोल दो|खोलें|चलाओ|ओपन करो)").find(t)
         val name = app?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.trim()
         if (!name.isNullOrBlank()) return Cmd.OpenApp(name)
         return Cmd.Unknown(raw)
