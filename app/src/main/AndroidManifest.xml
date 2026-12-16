@@ -13,7 +13,7 @@
     </queries>
     <application
         android:allowBackup="false"
-        android:label="HE OM"
+        android:label="OM Pro"
         android:theme="@style/Theme.HeOm">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

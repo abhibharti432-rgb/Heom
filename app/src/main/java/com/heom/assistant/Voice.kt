@@ -38,7 +38,9 @@ class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
 
     fun speak(text: String) {
         val hasDeva = text.any { it in '\u0900'..'\u097F' }
-        tts?.language = if (lang == "en-IN" && !hasDeva) Locale("en", "IN") else Locale("hi", "IN")
+        val locale = if (lang == "en-IN" && !hasDeva) Locale("en", "IN") else Locale("hi", "IN")
+        val result = tts?.setLanguage(locale)
+        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) tts?.language = Locale("hi", "IN")
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "heom")
     }
 

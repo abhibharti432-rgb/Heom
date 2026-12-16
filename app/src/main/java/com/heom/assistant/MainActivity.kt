@@ -17,6 +17,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+
+
+
+
+
+
+
+
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -79,7 +87,7 @@ class MainActivity : ComponentActivity() {
         val history = remember { mutableStateListOf(Msg(false, "Namaste Bhai! Mic dabao aur bolo.")) }
         var listening by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("Tap mic to speak") }
-        var lang by remember { mutableStateOf("hi-IN") }
+        var selectedLanguage by remember { mutableStateOf("hi-IN") }
         var showSettings by remember { mutableStateOf(false) }
         val listState = rememberLazyListState()
 
@@ -89,7 +97,7 @@ class MainActivity : ComponentActivity() {
             history.add(Msg(false, r)); voice.speak(r); status = "Tap mic to speak"
         }
         fun begin() {
-            voice.lang = lang
+            voice.lang = if (selectedLanguage == "en-IN") "en-IN" else "hi-IN"
             status = "Sun raha hoon..."
             voice.listen(
                 onResult = { respond(it) },
@@ -100,9 +108,7 @@ class MainActivity : ComponentActivity() {
         val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             if (ok) begin() else status = "Microphone permission chahiye"
         }
-        val cperm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin() else perm.launch(Manifest.permission.RECORD_AUDIO) }
         fun onMic() {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) { cperm.launch(Manifest.permission.READ_CONTACTS); return }
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
             else perm.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -117,16 +123,16 @@ class MainActivity : ComponentActivity() {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("HE OM", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFF9933), modifier = Modifier.weight(1f))
-                TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Settings") }
+                Text("ॐ OM Pro", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFF9933), modifier = Modifier.weight(1f))
+                TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "समापन" else "विन्यास") }
             }
             if (showSettings) {
                 Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("Language")
+                        Text("भाषा")
                         Row {
-                            listOf("hi-IN" to "Hindi/Hinglish", "en-IN" to "English").forEach { (c, n) ->
-                                FilterChip(selected = lang == c, onClick = { lang = c }, label = { Text(n) }, modifier = Modifier.padding(end = 8.dp))
+                            listOf("hi-IN" to "हिन्दी", "en-IN" to "English", "hi-Latn" to "Hinglish").forEach { (c, n) ->
+                                FilterChip(selected = selectedLanguage == c, onClick = { selectedLanguage = c }, label = { Text(n) }, modifier = Modifier.padding(end = 8.dp))
                             }
                         }
                         Text("Voice", Modifier.padding(top = 8.dp))

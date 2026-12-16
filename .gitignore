@@ -1,0 +1,18 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+*.old
+*.backup
+*.tmp
+
+# Local backups and temporary files
+*.backup*
+*.audit_backup
+*.lang_backup
+*.before_ompro
+*_broken_backup.txt
+*_backup.kt
+*.alarm_backup

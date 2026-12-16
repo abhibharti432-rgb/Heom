@@ -25,7 +25,7 @@ object CommandParser {
         val t = raw.lowercase().replace(Regex("(hey|hi|ok)?\\s*(om|ome|ओम)[,]?\\s*"), " ").trim()
         if (Regex("kahan ho|kaha ho|where are you|कहाँ हो|कहां हो|कहा हो|कहाँ हैं|कहां हैं").containsMatchIn(t)) return Cmd.Where
         if (has(t, listOf("mummy", "mammy", "mamy", "mummi", "mom", "मम्मी", "मॉम", "मामी", "ममी", "मम्मि", "मां", "माँ", "मोम")) && has(t, listOf("call", "lagao", "phone", "कॉल", "लगाओ", "फोन", "फ़ोन", "काल", "कोल", "बात"))) return Cmd.CallMummy
-        val torchWord = has(t, listOf("torch", "flashlight", "flash light", "light", "batti", "टॉर्च", "टोर्च", "टार्च", "तोर्च", "लाइट", "लाईट", "बत्ती", "जलाओ", "जला दो", "बुझाओ", "ताज", "तोज"))
+        val torchWord = has(t, listOf("torch", "flashlight", "flash light", "light", "batti", "टॉर्च", "टोर्च", "टार्च", "तोर्च", "लाइट", "लाईट", "बत्ती", "ताज", "तोज"))
         if (torchWord && !has(t, listOf("camera", "gallery", "कैमरा", "गैलरी"))) {
             return if (has(t, offW)) Cmd.TorchOff else Cmd.TorchOn
         }
@@ -37,7 +37,7 @@ object CommandParser {
                 val ap = m.groupValues[3]
                 val pmHi = has(t, listOf("शाम", "रात", "दोपहर"))
                 if ((ap == "pm" || pmHi) && h < 12) h += 12
-                if (ap == "am" && h == 12) h = 0
+                if ((ap == "am" || has(t, listOf("सुबह", "प्रातः"))) && h == 12) h = 0
                 if (h in 0..23 && mi in 0..59) return Cmd.Alarm(h, mi)
             }
         }
