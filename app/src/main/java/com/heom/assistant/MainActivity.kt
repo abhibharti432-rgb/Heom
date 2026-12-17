@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 data class Msg(val fromUser: Boolean, val text: String)
 
@@ -85,6 +87,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     fun Home() {
         val history = remember { mutableStateListOf(Msg(false, "Namaste Bhai! Mic dabao aur bolo.")) }
+        val aiContext = remember { AIContext() }
+        val aiEngine = remember { AIEngine(aiContext) }
         var listening by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("Tap mic to speak") }
         var selectedLanguage by remember { mutableStateOf("hi-IN") }
@@ -93,8 +97,23 @@ class MainActivity : ComponentActivity() {
 
         fun respond(t: String) {
             history.add(Msg(true, t))
-            val r = handle(t)
-            history.add(Msg(false, r)); voice.speak(r); status = "Tap mic to speak"
+            when (CommandParser.parse(t)) {
+                is Cmd.Unknown -> {
+                    status = "AI सोच रहा है..."
+                    lifecycleScope.launch {
+                        val response = aiEngine.ask(t)
+                        history.add(Msg(false, response.text))
+                        voice.speak(response.text)
+                        status = "Tap mic to speak"
+                    }
+                }
+                else -> {
+                    val r = handle(t)
+                    history.add(Msg(false, r))
+                    voice.speak(r)
+                    status = "Tap mic to speak"
+                }
+            }
         }
         fun begin() {
             voice.lang = if (selectedLanguage == "en-IN") "en-IN" else "hi-IN"
@@ -131,7 +150,7 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.padding(12.dp)) {
                         Text("भाषा")
                         Row {
-                            listOf("hi-IN" to "हिन्दी", "en-IN" to "English", "hi-Latn" to "Hinglish").forEach { (c, n) ->
+                            listOf("hi-IN" to "हिन्दी", "en-IN" to "English").forEach { (c, n) ->
                                 FilterChip(selected = selectedLanguage == c, onClick = { selectedLanguage = c }, label = { Text(n) }, modifier = Modifier.padding(end = 8.dp))
                             }
                         }
