@@ -42,6 +42,11 @@ class Actions(private val ctx: Context) {
         val i = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         return start(i)
     }
+    fun youtubeSearch(query: String): Boolean {
+        val url = "https://www.youtube.com/results?search_query=" + Uri.encode(query)
+        return start(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+
     fun youtube() = openPackage("com.google.android.youtube") ||
         start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")))
     fun whatsapp() = openPackage("com.whatsapp")

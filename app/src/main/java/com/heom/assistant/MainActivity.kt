@@ -231,6 +231,7 @@ class MainActivity : ComponentActivity() {
             Cmd.Camera -> if (actions.camera()) "OK $b, camera khol raha hoon." else "$b, camera nahi khul paaya."
             Cmd.Gallery -> if (actions.gallery()) "OK $b, gallery khul gayi." else "$b, gallery nahi mili."
             Cmd.YouTube -> if (actions.youtube()) "OK $b, YouTube khol raha hoon." else "$b, YouTube nahi khula."
+            is Cmd.YouTubeMusic -> if (actions.youtubeSearch(c.query)) "OK $b, YouTube par ${c.query} search kar raha hoon." else "$b, YouTube search nahi khul paayi."
             Cmd.WhatsApp -> if (actions.whatsapp()) "OK $b, WhatsApp khol raha hoon." else "$b, WhatsApp install nahi hai."
             Cmd.Settings -> if (actions.settings()) "OK $b, settings khol di." else "$b, settings nahi khuli."
             Cmd.Contacts -> if (actions.contacts()) "OK $b, contacts khol raha hoon." else "$b, contacts nahi khule."

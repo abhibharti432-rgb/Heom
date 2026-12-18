@@ -7,6 +7,7 @@ sealed class Cmd {
     object VolUp : Cmd(); object VolDown : Cmd()
     object Time : Cmd(); object Date : Cmd(); object Where : Cmd(); object CallMummy : Cmd()
     data class Alarm(val h: Int, val m: Int) : Cmd()
+    data class YouTubeMusic(val query: String) : Cmd()
     data class OpenApp(val name: String) : Cmd()
     data class Unknown(val text: String) : Cmd()
 }
@@ -48,6 +49,21 @@ object CommandParser {
         if (has(t, listOf("date", "tarikh", "taarikh", "aaj kya din", "तारीख", "तारिख", "डेट", "कौन सा दिन"))) return Cmd.Date
         if (has(t, listOf("camera", "कैमरा", "कैमेरा", "केमरा"))) return Cmd.Camera
         if (has(t, listOf("gallery", "photos", "गैलरी", "गेलरी", "फोटो", "फ़ोटो"))) return Cmd.Gallery
+        val musicWords = listOf("song", "gaana", "gana", "music", "सॉन्ग", "गाना", "गाने")
+        val youtubeWords = listOf("youtube", "यूट्यूब", "यू ट्यूब", "यु ट्यूब", "यूटूब")
+        val playWords = listOf("chalao", "bajao", "play", "चलाओ", "बजाओ")
+        val musicIntent = has(t, musicWords) || (has(t, youtubeWords) && has(t, playWords))
+
+        if (musicIntent) {
+            var query = t
+            query = query.replace(Regex("^(youtube|यूट्यूब|यू ट्यूब|यु ट्यूब|यूटूब)\\s+(par|पर)\\s+"), "")
+            query = query.replace(Regex("\\b(song|gaana|gana|music|chalao|bajao|play|ka|ke|ki|par)\\b"), " ")
+            listOf("सॉन्ग", "गाने", "गाना", "बजाओ", "चलाओ", "पर", "का", "के", "की").forEach {
+                query = query.replace(it, " ")
+            }
+            query = query.replace(Regex("\\s+"), " ").trim()
+            if (query.isNotBlank()) return Cmd.YouTubeMusic(query)
+        }
         if (has(t, listOf("youtube", "यूट्यूब", "यू ट्यूब", "यु ट्यूब", "यूटूब"))) return Cmd.YouTube
         if (has(t, listOf("whatsapp", "व्हाट्सएप", "व्हाट्सऐप", "वॉट्सऐप", "वाट्सएप", "वाट्सऐप", "व्हाट्स ऐप", "व्हाट्स एप"))) return Cmd.WhatsApp
         if (has(t, listOf("setting", "सेटिंग", "सेटींग", "सैटिंग"))) return Cmd.Settings
