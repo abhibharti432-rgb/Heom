@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -28,26 +29,26 @@ class Actions(private val ctx: Context) {
 
     fun findContactNumbers(query: String): List<ContactNumber> {
         if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return emptyList()
-        val phone = android.provider.ContactsContract.CommonDataKinds.Phone
+
         val result = mutableListOf<ContactNumber>()
         ctx.contentResolver.query(
-            phone.CONTENT_URI,
-            arrayOf(phone.DISPLAY_NAME, phone.NUMBER, phone.TYPE, phone.LABEL),
-            phone.DISPLAY_NAME + " LIKE ?",
+            Phone.CONTENT_URI,
+            arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER, Phone.TYPE, Phone.LABEL),
+            Phone.DISPLAY_NAME + " LIKE ?",
             arrayOf("%" + query.trim() + "%"),
-            phone.DISPLAY_NAME + " ASC"
+            Phone.DISPLAY_NAME + " ASC"
         )?.use { cursor ->
-            val nameCol = cursor.getColumnIndex(phone.DISPLAY_NAME)
-            val numberCol = cursor.getColumnIndex(phone.NUMBER)
-            val typeCol = cursor.getColumnIndex(phone.TYPE)
-            val labelCol = cursor.getColumnIndex(phone.LABEL)
+            val nameCol = cursor.getColumnIndex(Phone.DISPLAY_NAME)
+            val numberCol = cursor.getColumnIndex(Phone.NUMBER)
+            val typeCol = cursor.getColumnIndex(Phone.TYPE)
+            val labelCol = cursor.getColumnIndex(Phone.LABEL)
             while (cursor.moveToNext()) {
                 val name = if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else ""
                 val number = if (numberCol >= 0) cursor.getString(numberCol).orEmpty() else ""
                 val type = if (typeCol >= 0) cursor.getInt(typeCol) else 0
                 val customLabel = if (labelCol >= 0) cursor.getString(labelCol) else null
                 if (number.isNotBlank()) {
-                    val label = phone.getTypeLabel(ctx.resources, type, customLabel).toString()
+                    val label = Phone.getTypeLabel(ctx.resources, type, customLabel).toString()
                     result.add(ContactNumber(name, number, label))
                 }
             }
