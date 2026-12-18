@@ -56,7 +56,7 @@ class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
             return
         }
         try {
-            val rec = Recognizer(m, 16000.0f, Grammar.json())
+            val rec = Recognizer(m, 16000.0f)
             svc = SpeechService(rec, 16000.0f)
             onState(true)
             svc?.startListening(object : RecognitionListener {
