@@ -1,25 +1,37 @@
 package com.heom.assistant
 
 import android.Manifest
+import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
+import android.util.Base64
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,17 +40,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
-data class Msg(val fromUser: Boolean, val text: String)
+data class Msg(val fromUser: Boolean, val text: String, val imageBase64: String? = null, val mimeType: String? = null, val timestamp: Long = System.currentTimeMillis())
 
 class MainActivity : ComponentActivity() {
     private lateinit var voice: Voice
@@ -46,13 +67,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val cleanupRequest = PeriodicWorkRequestBuilder<ChatCleanupWorker>(15, TimeUnit.MINUTES).build()
+        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            "OM_PRO_CHAT_CLEANUP",
+            ExistingPeriodicWorkPolicy.KEEP,
+            cleanupRequest
+        )
+
         voice = Voice(this)
         actions = Actions(this)
 
         setContent {
             MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Color(0xFFFF9933)
+                colorScheme = lightColorScheme(
+                    primary = Color(0xFFFF9933),
+                    onPrimary = Color.Black,
+                    background = Color(0xFFFFFBF4),
+                    onBackground = Color.Black,
+                    surface = Color.White,
+                    onSurface = Color.Black
                 )
             ) {
                 Home()
@@ -63,6 +96,127 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         voice.shutdown()
         super.onDestroy()
+    }
+
+    private fun saveGeneratedImage(base64: String, mimeType: String): Uri? {
+        val bytes = Base64.decode(base64, Base64.DEFAULT)
+        val extension = if (mimeType == "image/jpeg") "jpg" else "png"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "OM_Pro_${System.currentTimeMillis()}.$extension")
+            put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/OM Pro")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+
+        val uri = contentResolver.insert(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+        ) ?: return null
+
+        contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            ?: return null
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val done = ContentValues().apply {
+                put(MediaStore.Images.Media.IS_PENDING, 0)
+            }
+            contentResolver.update(uri, done, null, null)
+        }
+        return uri
+    }
+
+    private fun shareGeneratedImage(base64: String, mimeType: String) {
+        try {
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            val directory = File(cacheDir, "shared_images")
+            if (!directory.exists()) directory.mkdirs()
+
+            val extension = if (mimeType == "image/jpeg") "jpg" else "png"
+            val file = File(directory, "OM_Pro_share_${System.currentTimeMillis()}.$extension")
+            file.writeBytes(bytes)
+
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "OM Pro image share"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Image share nahi ho paayi", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saveChatHistory(messages: List<Msg>) {
+        try {
+            val array = JSONArray()
+            messages.forEach { message ->
+                val item = JSONObject()
+                item.put("fromUser", message.fromUser)
+                item.put("text", message.text)
+                item.put("imageBase64", message.imageBase64 ?: JSONObject.NULL)
+                item.put("mimeType", message.mimeType ?: JSONObject.NULL)
+                item.put("timestamp", message.timestamp)
+                array.put(item)
+            }
+            File(filesDir, "om_pro_chat_history.json").writeText(array.toString())
+        } catch (_: Exception) {
+            // A storage failure must not stop the assistant.
+        }
+    }
+
+    private fun loadChatHistory(): List<Msg> {
+        val now = System.currentTimeMillis()
+        val cutoff = now - 24L * 60L * 60L * 1000L
+        val file = File(filesDir, "om_pro_chat_history.json")
+
+        return try {
+            if (!file.exists()) return listOf(
+                Msg(false, "Namaste! Main OM Pro hoon. Aap bolkar ya likhkar baat kar sakte hain.")
+            )
+
+            val array = JSONArray(file.readText())
+            val messages = mutableListOf<Msg>()
+
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val timestamp = item.optLong("timestamp", 0L)
+                if (timestamp in (cutoff + 1)..now) {
+                    messages.add(
+                        Msg(
+                            item.optBoolean("fromUser"),
+                            item.optString("text", ""),
+                            item.opt("imageBase64") as? String,
+                            item.opt("mimeType") as? String,
+                            timestamp
+                        )
+                    )
+                }
+            }
+
+            if (messages.isEmpty()) {
+                listOf(Msg(false, "Namaste! Main OM Pro hoon. Aap bolkar ya likhkar baat kar sakte hain."))
+            } else messages
+        } catch (_: Exception) {
+            listOf(Msg(false, "Namaste! Main OM Pro hoon. Aap bolkar ya likhkar baat kar sakte hain."))
+        }
+    }
+
+    private fun cleanExpiredSharedImages() {
+        try {
+            val directory = File(cacheDir, "shared_images")
+            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            directory.listFiles()?.forEach { file ->
+                if (file.isFile && file.lastModified() <= cutoff) file.delete()
+            }
+        } catch (_: Exception) {
+            // Cache cleanup is best-effort.
+        }
     }
 
     private fun title() = listOf("Bhai", "Boss").random()
@@ -97,17 +251,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isImageGenerationRequest(text: String): Boolean {
+        val s = text.lowercase()
+
+        val hasImage = listOf(
+            "image", "picture", "photo", "tasveer", "तस्वीर",
+            "फोटो", "चित्र", "sketch", "illustration",
+            "wallpaper", "logo", "artwork", "drawing"
+        ).any { s.contains(it) }
+
+        val hasCreate = listOf(
+            "banao", "bana do", "bana de", "बनाओ", "बना दो",
+            "generate", "create", "make me"
+        ).any { s.contains(it) }
+
+        val hasDrawAction = Regex(
+            "\\b(draw|paint|sketch|illustrate)\\s+"
+        ).containsMatchIn(s)
+
+        return (hasImage && hasCreate) || hasDrawAction
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     fun Home() {
         val history = remember {
-            mutableStateListOf(
-                Msg(false, "Namaste! Main OM Pro hoon. Aap bolkar ya likhkar baat kar sakte hain.")
-            )
+            mutableStateListOf<Msg>().apply {
+                addAll(loadChatHistory())
+            }
         }
 
         val aiContext = remember { AIContext() }
         val aiEngine = remember { AIEngine(aiContext, GeminiBackendProvider()) }
+        val imageProvider = remember { ImageGenerationProvider() }
 
         var listening by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("OM Pro taiyar hai") }
@@ -122,34 +298,59 @@ class MainActivity : ComponentActivity() {
             if (t.isBlank() || processing) return
 
             history.add(Msg(true, t))
+            processing = true
 
-            when (CommandParser.parse(t)) {
-                is Cmd.Unknown -> {
-                    processing = true
-                    status = "AI soch raha hai..."
-
-                    lifecycleScope.launch {
-                        try {
-                            val response = aiEngine.ask(t)
-                            history.add(Msg(false, response.text))
-                            voice.speak(response.text)
-                            status = "OM Pro taiyar hai"
-                        } catch (e: Exception) {
-                            history.add(
-                                Msg(false, "Maaf kijiye, AI se connection nahi ho paaya. Internet aur Backend check karein.")
+            if (isImageGenerationRequest(t)) {
+                status = "Image ban rahi hai..."
+                lifecycleScope.launch {
+                    try {
+                        val generated = imageProvider.generate(t)
+                        history.add(
+                            Msg(
+                                false,
+                                generated.text,
+                                generated.imageBase64,
+                                generated.mimeType
                             )
-                            status = "Connection error"
-                        } finally {
-                            processing = false
-                        }
+                        )
+                        voice.speak(generated.text)
+                        status = "OM Pro taiyar hai"
+                    } catch (e: Exception) {
+                        history.add(
+                            Msg(false, "Image nahi ban paayi. Backend aur image API check karein.")
+                        )
+                        status = "Image generation error"
+                    } finally {
+                        processing = false
                     }
                 }
-
-                else -> {
-                    val r = handle(t)
-                    history.add(Msg(false, r))
-                    voice.speak(r)
-                    status = "OM Pro taiyar hai"
+            } else {
+                when (CommandParser.parse(t)) {
+                    is Cmd.Unknown -> {
+                        status = "AI soch raha hai..."
+                        lifecycleScope.launch {
+                            try {
+                                val response = aiEngine.ask(t)
+                                history.add(Msg(false, response.text))
+                                voice.speak(response.text)
+                                status = "OM Pro taiyar hai"
+                            } catch (e: Exception) {
+                                history.add(
+                                    Msg(false, "Maaf kijiye, AI se connection nahi ho paaya. Internet aur Backend check karein.")
+                                )
+                                status = "Connection error"
+                            } finally {
+                                processing = false
+                            }
+                        }
+                    }
+                    else -> {
+                        val r = handle(t)
+                        history.add(Msg(false, r))
+                        voice.speak(r)
+                        status = "OM Pro taiyar hai"
+                        processing = false
+                    }
                 }
             }
         }
@@ -195,9 +396,34 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        LaunchedEffect(history.size) {
+        LaunchedEffect(history.toList()) {
             if (history.isNotEmpty()) {
                 listState.animateScrollToItem(history.lastIndex)
+            }
+            saveChatHistory(history.toList())
+        }
+
+        LaunchedEffect(Unit) {
+            cleanExpiredSharedImages()
+            while (true) {
+                delay(60_000L)
+                val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+                val validMessages = history.filter {
+                    it.timestamp > cutoff && it.timestamp <= System.currentTimeMillis()
+                }
+
+                if (validMessages.size != history.size) {
+                    history.clear()
+                    history.addAll(validMessages)
+                    if (history.isEmpty()) {
+                        history.add(
+                            Msg(false, "Namaste! Main OM Pro hoon. Aap bolkar ya likhkar baat kar sakte hain.")
+                        )
+                    }
+                    saveChatHistory(history.toList())
+                }
+
+                cleanExpiredSharedImages()
             }
         }
 
@@ -214,14 +440,7 @@ class MainActivity : ComponentActivity() {
         Column(
             Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xFF0B0B1A),
-                            Color(0xFF1A1033)
-                        )
-                    )
-                )
+                .background(Color(0xFFFFFBF4))
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(16.dp),
@@ -301,31 +520,58 @@ class MainActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(history) { m ->
+                    val encodedImage = m.imageBase64
+                    val imageMimeType = m.mimeType ?: "image/png"
+                    val bitmap = remember(encodedImage) {
+                        encodedImage?.let { encoded ->
+                            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }
+                    }
+
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (m.fromUser)
-                            Arrangement.End
-                        else
-                            Arrangement.Start
+                        horizontalArrangement = if (m.fromUser) Arrangement.End else Arrangement.Start
                     ) {
-                        Box(
+                        Column(
                             Modifier
+                                .widthIn(max = 300.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    if (m.fromUser)
-                                        Color(0xFFFF9933)
-                                    else
-                                        Color(0xFF2A2347)
-                                )
-                                .padding(12.dp)
+                                .background(if (m.fromUser) Color(0xFFFFE2B8) else Color.White)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                m.text,
-                                color = if (m.fromUser)
-                                    Color.Black
-                                else
-                                    Color.White
-                            )
+                            Text(m.text, color = Color.Black)
+
+                            if (bitmap != null && encodedImage != null) {
+                                Image(
+                                    bitmap = bitmap,
+                                    contentDescription = "OM Pro generated image",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 320.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                    contentScale = ContentScale.Fit
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    TextButton(onClick = {
+                                        try {
+                                            val uri = saveGeneratedImage(encodedImage, imageMimeType)
+                                            val message = if (uri != null) "Gallery mein save ho gayi" else "Save nahi ho paayi"
+                                            Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                                        } catch (e: Exception) {
+                                            Toast.makeText(this@MainActivity, "Save nahi ho paayi", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }) {
+                                        Text("Save", color = Color(0xFF9A5B00))
+                                    }
+                                    TextButton(onClick = {
+                                        shareGeneratedImage(encodedImage, imageMimeType)
+                                    }) {
+                                        Text("Share", color = Color(0xFF9A5B00))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -333,7 +579,7 @@ class MainActivity : ComponentActivity() {
 
             Text(
                 status,
-                color = Color.LightGray,
+                color = Color.DarkGray,
                 modifier = Modifier.padding(8.dp)
             )
 
@@ -361,12 +607,12 @@ class MainActivity : ComponentActivity() {
                         onSend = { sendTypedMessage() }
                     ),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = Color.Black,
+                        unfocusedTextColor = Color.Black,
                         focusedBorderColor = Color(0xFFFF9933),
                         unfocusedBorderColor = Color.Gray,
-                        focusedPlaceholderColor = Color.LightGray,
-                        unfocusedPlaceholderColor = Color.LightGray,
+                        focusedPlaceholderColor = Color.DarkGray,
+                        unfocusedPlaceholderColor = Color.DarkGray,
                         cursorColor = Color(0xFFFF9933)
                     )
                 )
