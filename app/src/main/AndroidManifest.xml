@@ -14,6 +14,7 @@
     </queries>
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:label="OM Pro"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
     fun Home() {
         val history = remember { mutableStateListOf(Msg(false, "Namaste Bhai! Mic dabao aur bolo.")) }
         val aiContext = remember { AIContext() }
-        val aiEngine = remember { AIEngine(aiContext) }
+        val aiEngine = remember { AIEngine(aiContext, GeminiBackendProvider()) }
         var listening by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("Tap mic to speak") }
         var selectedLanguage by remember { mutableStateOf("hi-IN") }
