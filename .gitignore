@@ -23,3 +23,7 @@ local.properties
 !.env.example
 node_modules/
 npm-debug.log*
+
+# Backend runtime files
+backend/*.log
+backend/*.pid

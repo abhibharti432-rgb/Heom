@@ -4,7 +4,8 @@ import kotlinx.coroutines.CancellationException
 
 class AIEngine(
     private val context: AIContext,
-    private val provider: AIProvider? = null
+    private val provider: AIProvider? = null,
+    private val personalMemory: PersonalMemory? = null
 ) {
     suspend fun ask(question: String): AIResponse {
         val input = question.trim()
@@ -38,7 +39,8 @@ class AIEngine(
             context.addMessage("user", input)
 
             val response = activeProvider.generateResponse(
-                context.getHistory()
+                context.getHistory(),
+                personalMemory?.buildContext().orEmpty()
             )
 
             if (response.text.isBlank()) {

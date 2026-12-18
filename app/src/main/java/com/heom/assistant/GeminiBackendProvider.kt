@@ -22,7 +22,8 @@ class GeminiBackendProvider : AIProvider {
     override fun isAvailable(): Boolean = true
 
     override suspend fun generateResponse(
-        messages: List<AIMessage>
+        messages: List<AIMessage>,
+        memoryContext: String
     ): AIResponse = withContext(Dispatchers.IO) {
 
         val messageArray = JSONArray()
@@ -38,6 +39,9 @@ class GeminiBackendProvider : AIProvider {
 
         val json = JSONObject().apply {
             put("messages", messageArray)
+            if (memoryContext.isNotBlank()) {
+                put("memoryContext", memoryContext.take(10000))
+            }
         }
 
         val body = json.toString().toRequestBody(

@@ -45,6 +45,8 @@ class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
         if (spokenText.isNotBlank()) tts?.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null, "heom")
     }
 
+    fun stopSpeaking() { tts?.stop() }
+
     fun listen(onResult: (String) -> Unit, onError: (String) -> Unit, onState: (Boolean) -> Unit) {
         val cbResult = onResult
         val cbError = onError

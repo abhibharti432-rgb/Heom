@@ -5,7 +5,7 @@ sealed class Cmd {
     object Camera : Cmd(); object Gallery : Cmd(); object YouTube : Cmd()
     object WhatsApp : Cmd(); object Settings : Cmd(); object Contacts : Cmd()
     object VolUp : Cmd(); object VolDown : Cmd()
-    object Time : Cmd(); object Date : Cmd(); object Where : Cmd(); object CallMummy : Cmd()
+    object Time : Cmd(); object Date : Cmd(); object Where : Cmd(); data class CallContact(val name: String) : Cmd()
     data class Alarm(val h: Int, val m: Int) : Cmd()
     data class YouTubeMusic(val query: String) : Cmd()
     data class OpenApp(val name: String) : Cmd()
@@ -25,7 +25,15 @@ object CommandParser {
     fun parse(raw: String): Cmd {
         val t = raw.lowercase().replace(Regex("(hey|hi|ok)?\\s*(om|ome|ओम)[,]?\\s*"), " ").trim()
         if (Regex("kahan ho|kaha ho|where are you|कहाँ हो|कहां हो|कहा हो|कहाँ हैं|कहां हैं").containsMatchIn(t)) return Cmd.Where
-        if (has(t, listOf("mummy", "mammy", "mamy", "mummi", "mom", "मम्मी", "मॉम", "मामी", "ममी", "मम्मि", "मां", "माँ", "मोम")) && has(t, listOf("call", "lagao", "phone", "कॉल", "लगाओ", "फोन", "फ़ोन", "काल", "कोल", "बात"))) return Cmd.CallMummy
+
+        val callIntent = Regex("(\\bcall\\b|\\bphone\\b|\\blagao\\b|\\blaga do\\b|कॉल|फोन|फ़ोन|लगाओ|लगा दो|बात करो)").containsMatchIn(t)
+        if (callIntent) {
+            var contact = t
+            contact = contact.replace(Regex("\\b(call|phone|lagao|laga do|please|ko|to|zara|baat|karo|se)\\b"), " ")
+            listOf("कॉल", "फोन", "फ़ोन", "लगाओ", "लगा दो", "को", "जरा", "प्लीज", "बात", "करो", "से").forEach { contact = contact.replace(it, " ") }
+            contact = contact.replace(Regex("\\s+"), " ").trim(' ', ',', '.', '?')
+            if (contact.isNotBlank()) return Cmd.CallContact(contact)
+        }
         val torchWord = has(t, listOf("torch", "flashlight", "flash light", "light", "batti", "टॉर्च", "टोर्च", "टार्च", "तोर्च", "लाइट", "लाईट", "बत्ती", "ताज", "तोज"))
         if (torchWord && !has(t, listOf("camera", "gallery", "कैमरा", "गैलरी"))) {
             return if (has(t, offW)) Cmd.TorchOff else Cmd.TorchOn

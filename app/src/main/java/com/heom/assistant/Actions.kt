@@ -14,6 +14,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+data class ContactNumber(val name: String, val number: String, val label: String)
+
 class Actions(private val ctx: Context) {
     private val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -23,7 +25,40 @@ class Actions(private val ctx: Context) {
             c.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
     }
 
-    fun callMummy(): Boolean { if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false; for (n in listOf("mummy", "mammy", "mom", "मम्मी", "माँ")) { ctx.contentResolver.query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER), android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?", arrayOf("%" + n + "%"), null)?.use { if (it.moveToFirst()) return start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(it.getString(0))))) } }; return false }
+
+    fun findContactNumbers(query: String): List<ContactNumber> {
+        if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return emptyList()
+        val phone = android.provider.ContactsContract.CommonDataKinds.Phone
+        val result = mutableListOf<ContactNumber>()
+        ctx.contentResolver.query(
+            phone.CONTENT_URI,
+            arrayOf(phone.DISPLAY_NAME, phone.NUMBER, phone.TYPE, phone.LABEL),
+            phone.DISPLAY_NAME + " LIKE ?",
+            arrayOf("%" + query.trim() + "%"),
+            phone.DISPLAY_NAME + " ASC"
+        )?.use { cursor ->
+            val nameCol = cursor.getColumnIndex(phone.DISPLAY_NAME)
+            val numberCol = cursor.getColumnIndex(phone.NUMBER)
+            val typeCol = cursor.getColumnIndex(phone.TYPE)
+            val labelCol = cursor.getColumnIndex(phone.LABEL)
+            while (cursor.moveToNext()) {
+                val name = if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else ""
+                val number = if (numberCol >= 0) cursor.getString(numberCol).orEmpty() else ""
+                val type = if (typeCol >= 0) cursor.getInt(typeCol) else 0
+                val customLabel = if (labelCol >= 0) cursor.getString(labelCol) else null
+                if (number.isNotBlank()) {
+                    val label = phone.getTypeLabel(ctx.resources, type, customLabel).toString()
+                    result.add(ContactNumber(name, number, label))
+                }
+            }
+        }
+        return result.distinctBy { it.number.filter { ch -> ch.isDigit() } }
+    }
+
+    fun openDialer(number: String): Boolean {
+        if (number.isBlank()) return false
+        return start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+    }
     private fun start(i: Intent): Boolean = try {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx.startActivity(i); true
     } catch (e: Exception) { false }

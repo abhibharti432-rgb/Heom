@@ -2,6 +2,8 @@ package com.heom.assistant
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -243,7 +245,7 @@ class MainActivity : ComponentActivity() {
                 actions.volume(false)
                 "Ji $b, awaaz kam kar di."
             }
-            Cmd.CallMummy -> if (actions.callMummy()) "OK $b, mummy ko call laga raha hoon." else "$b, contact nahi mila ya permission chahiye."
+            is Cmd.CallContact -> "$b, contact confirmation zaroori hai."
             Cmd.Time -> "$b, abhi ${actions.timeText()} ho rahe hain."
             Cmd.Date -> "$b, aaj ${actions.dateText()} hai."
             is Cmd.Alarm -> if (actions.setAlarm(c.h, c.m)) "OK $b, alarm set kar raha hoon." else "$b, alarm set nahi ho paaya."
@@ -283,15 +285,30 @@ class MainActivity : ComponentActivity() {
         }
 
         val aiContext = remember { AIContext() }
-        val aiEngine = remember { AIEngine(aiContext, GeminiBackendProvider()) }
+        val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+        val personalMemory = remember { PersonalMemory(appContext) }
+        val aiEngine = remember {
+            AIEngine(aiContext, GeminiBackendProvider(), personalMemory)
+        }
         val imageProvider = remember { ImageGenerationProvider() }
 
         var listening by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("OM Pro taiyar hai") }
         var selectedLanguage by remember { mutableStateOf("hi-IN") }
         var showSettings by remember { mutableStateOf(false) }
+        var showMemoryManager by remember { mutableStateOf(false) }
+        var memoryItems by remember { mutableStateOf(personalMemory.getAll()) }
+        var memoryKey by remember { mutableStateOf("") }
+        var memoryValue by remember { mutableStateOf("") }
+        var showClearMemoryConfirm by remember { mutableStateOf(false) }
         var messageText by remember { mutableStateOf("") }
         var processing by remember { mutableStateOf(false) }
+        var speakerEnabled by remember { mutableStateOf(true) }
+        var pendingCall by remember { mutableStateOf<ContactNumber?>(null) }
+        var pendingCallChoices by remember { mutableStateOf<List<ContactNumber>>(emptyList()) }
+        val contactPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            status = if (granted) "Contacts permission mil gayi. Command dobara boliye." else "Contacts permission zaroori hai."
+        }
 
         val listState = rememberLazyListState()
 
@@ -300,6 +317,57 @@ class MainActivity : ComponentActivity() {
 
             history.add(Msg(true, t))
             processing = true
+
+            if (pendingCallChoices.isNotEmpty()) {
+                val choice = t.trim().toIntOrNull()
+                val selected = if (choice != null && choice in 1..pendingCallChoices.size) pendingCallChoices[choice - 1] else pendingCallChoices.firstOrNull { it.name.contains(t.trim(), true) || it.number.contains(t.trim()) }
+                if (selected != null) {
+                    pendingCall = selected
+                    pendingCallChoices = emptyList()
+                    val msg = "Kya main ab " + selected.name + " ko call laga doon? Haan ya nahi boliye."
+                    history.add(Msg(false, msg)); if (speakerEnabled) voice.speak(msg)
+                } else {
+                    val msg = "Kripya list mein se 1, 2 ya contact ka naam boliye."
+                    history.add(Msg(false, msg)); if (speakerEnabled) voice.speak(msg)
+                }
+                processing = false
+                return
+            }
+
+            val currentCall = pendingCall
+            if (currentCall != null) {
+                val answer = t.trim().lowercase()
+                val yes = answer in listOf("haan", "ha", "han", "yes", "yeah", "ji", "हां", "हाँ", "जी")
+                val no = answer in listOf("nahi", "nahin", "na", "no", "nope", "नहीं", "नही", "ना")
+                val msg = when {
+                    yes -> { pendingCall = null; if (actions.openDialer(currentCall.number)) "Ji, " + currentCall.name + " ka number dialer mein khol diya hai." else "Dialer nahi khul paaya." }
+                    no -> { pendingCall = null; "Theek hai, call cancel kar di." }
+                    else -> "Kripya haan ya nahi boliye. Kya main " + currentCall.name + " ko call laga doon?"
+                }
+                history.add(Msg(false, msg)); if (speakerEnabled) voice.speak(msg)
+                processing = false
+                return
+            }
+
+            val parsedCommand = CommandParser.parse(t)
+            if (parsedCommand is Cmd.CallContact) {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                    contactPermission.launch(Manifest.permission.READ_CONTACTS)
+                    val msg = "Contact search ke liye permission chahiye. Permission dene ke baad command dobara boliye."
+                    history.add(Msg(false, msg)); if (speakerEnabled) voice.speak(msg)
+                    processing = false
+                    return
+                }
+                val matches = actions.findContactNumbers(parsedCommand.name)
+                val msg = when {
+                    matches.isEmpty() -> "Maaf kijiye, " + parsedCommand.name + " naam ka contact nahi mila."
+                    matches.size == 1 -> { pendingCall = matches.first(); "Kya main ab " + matches.first().name + " ko call laga doon? Haan ya nahi boliye." }
+                    else -> { pendingCallChoices = matches; "Ek se zyada number mile hain:\n" + matches.mapIndexed { i, c -> (i + 1).toString() + ". " + c.name + " - " + c.label + " - " + c.number }.joinToString("\n") + "\nNumber chuniye." }
+                }
+                history.add(Msg(false, msg)); if (speakerEnabled) voice.speak(msg)
+                processing = false
+                return
+            }
 
             if (isImageGenerationRequest(t)) {
                 status = "Image ban rahi hai..."
@@ -314,7 +382,7 @@ class MainActivity : ComponentActivity() {
                                 generated.mimeType
                             )
                         )
-                        voice.speak(generated.text)
+                        if (speakerEnabled) voice.speak(generated.text)
                         status = "OM Pro taiyar hai"
                     } catch (e: Exception) {
                         history.add(
@@ -333,7 +401,7 @@ class MainActivity : ComponentActivity() {
                             try {
                                 val response = aiEngine.ask(t)
                                 history.add(Msg(false, response.text))
-                                voice.speak(response.text)
+                                if (speakerEnabled) voice.speak(response.text)
                                 status = "OM Pro taiyar hai"
                             } catch (e: Exception) {
                                 history.add(
@@ -348,7 +416,7 @@ class MainActivity : ComponentActivity() {
                     else -> {
                         val r = handle(t)
                         history.add(Msg(false, r))
-                        voice.speak(r)
+                        if (speakerEnabled) voice.speak(r)
                         status = "OM Pro taiyar hai"
                         processing = false
                     }
@@ -462,6 +530,15 @@ class MainActivity : ComponentActivity() {
                 )
 
                 TextButton(
+                    onClick = {
+                        showMemoryManager = !showMemoryManager
+                        memoryItems = personalMemory.getAll()
+                    }
+                ) {
+                    Text("यादें")
+                }
+
+                TextButton(
                     onClick = { showSettings = !showSettings }
                 ) {
                     Text(if (showSettings) "समापन" else "विन्यास")
@@ -512,6 +589,92 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            if (showMemoryManager) {
+                Card(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                ) {
+                    Column(
+                        Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("मेरी स्थायी यादें", fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = memoryKey,
+                            onValueChange = { if (it.length <= 100) memoryKey = it },
+                            label = { Text("नाम (जैसे: पसंदीदा भाषा)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = memoryValue,
+                            onValueChange = { if (it.length <= 1000) memoryValue = it },
+                            label = { Text("जानकारी") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                if (personalMemory.save(memoryKey, memoryValue)) {
+                                    memoryItems = personalMemory.getAll()
+                                    memoryKey = ""
+                                    memoryValue = ""
+                                    Toast.makeText(this@MainActivity, "याद सुरक्षित हो गई", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(this@MainActivity, "जानकारी जाँचें या memory limit देखें", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            enabled = memoryKey.isNotBlank() && memoryValue.isNotBlank()
+                        ) {
+                            Text("Save Memory")
+                        }
+                        Text("सुरक्षित जानकारी (${memoryItems.size}/100)")
+                        memoryItems.forEach { item ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.key, fontWeight = FontWeight.SemiBold)
+                                    Text(item.value, fontSize = 13.sp, color = Color.DarkGray)
+                                }
+                                TextButton(onClick = {
+                                    if (personalMemory.delete(item.key)) {
+                                        memoryItems = personalMemory.getAll()
+                                    }
+                                }) {
+                                    Text("Delete", color = Color(0xFFB00020))
+                                }
+                            }
+                            Divider()
+                        }
+                        if (memoryItems.isNotEmpty()) {
+                            TextButton(onClick = { showClearMemoryConfirm = true }) {
+                                Text("Clear All Memories", color = Color(0xFFB00020))
+                            }
+                        }
+                    }
+                }
+                if (showClearMemoryConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { showClearMemoryConfirm = false },
+                        title = { Text("सभी यादें हटाएँ?") },
+                        text = { Text("यह सभी स्थायी memories हटा देगा। यह कार्रवाई वापस नहीं होगी।") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                if (personalMemory.clear()) memoryItems = emptyList()
+                                showClearMemoryConfirm = false
+                            }) {
+                                Text("हाँ, हटाएँ", color = Color(0xFFB00020))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showClearMemoryConfirm = false }) {
+                                Text("रद्द करें")
+                            }
+                        }
+                    )
+                }
+            }
+
             // Chat messages
             LazyColumn(
                 Modifier
@@ -543,6 +706,13 @@ class MainActivity : ComponentActivity() {
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(m.text, color = Color.Black)
+                            TextButton(onClick = {
+                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("OM Pro", m.text))
+                                Toast.makeText(this@MainActivity, "Text copy ho gaya", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Text("Copy", color = Color(0xFF9A5B00))
+                            }
 
                             if (bitmap != null && encodedImage != null) {
                                 Image(
@@ -575,6 +745,22 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = {
+                    speakerEnabled = !speakerEnabled
+                    if (!speakerEnabled) voice.stopSpeaking()
+                }) {
+                    Text(if (speakerEnabled) "Speaker: ON" else "Speaker: OFF")
+                }
+                TextButton(onClick = { voice.stopSpeaking() }) {
+                    Text("Stop Speaking")
                 }
             }
 
