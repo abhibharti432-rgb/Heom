@@ -304,6 +304,25 @@ class MainActivity : ComponentActivity() {
         var messageText by remember { mutableStateOf("") }
         var processing by remember { mutableStateOf(false) }
         var speakerEnabled by remember { mutableStateOf(true) }
+        var wakeModeEnabled by remember { mutableStateOf(true) }
+        var wakeReplyPending by remember { mutableStateOf(false) }
+        var wakePermissionGranted by remember {
+            mutableStateOf(
+                ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+            )
+        }
+        var notificationPermissionGranted by remember {
+            mutableStateOf(
+                Build.VERSION.SDK_INT < 33 ||
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+            )
+        }
         var pendingCall by remember { mutableStateOf<ContactNumber?>(null) }
         var pendingCallChoices by remember { mutableStateOf<List<ContactNumber>>(emptyList()) }
         val contactPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -311,6 +330,17 @@ class MainActivity : ComponentActivity() {
         }
 
         val listState = rememberLazyListState()
+
+        fun speakReply(text: String) {
+            if (speakerEnabled) {
+                wakeReplyPending = true
+                voice.speak(text) {
+                    wakeReplyPending = false
+                }
+            } else {
+                wakeReplyPending = false
+            }
+        }
 
         fun respond(t: String) {
             if (t.isBlank() || processing) return
@@ -325,10 +355,10 @@ class MainActivity : ComponentActivity() {
                     pendingCall = selected
                     pendingCallChoices = emptyList()
                     val msg = "Kya main ab " + selected.name + " ko call laga doon? Haan ya nahi boliye."
-                    history.add(Msg(false, msg)); if (speakerEnabled) voice.speak(msg)
+                    history.add(Msg(false, msg)); if (speakerEnabled) speakReply(msg)
                 } else {
                     val msg = "Kripya list mein se 1, 2 ya contact ka naam boliye."
-                    history.add(Msg(false, msg)); if (speakerEnabled) voice.speak(msg)
+                    history.add(Msg(false, msg)); if (speakerEnabled) speakReply(msg)
                 }
                 processing = false
                 return
@@ -344,7 +374,7 @@ class MainActivity : ComponentActivity() {
                     no -> { pendingCall = null; "Theek hai, call cancel kar di." }
                     else -> "Kripya haan ya nahi boliye. Kya main " + currentCall.name + " ko call laga doon?"
                 }
-                history.add(Msg(false, msg)); if (speakerEnabled) voice.speak(msg)
+                history.add(Msg(false, msg)); if (speakerEnabled) speakReply(msg)
                 processing = false
                 return
             }
@@ -354,7 +384,7 @@ class MainActivity : ComponentActivity() {
                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
                     contactPermission.launch(Manifest.permission.READ_CONTACTS)
                     val msg = "Contact search ke liye permission chahiye. Permission dene ke baad command dobara boliye."
-                    history.add(Msg(false, msg)); if (speakerEnabled) voice.speak(msg)
+                    history.add(Msg(false, msg)); if (speakerEnabled) speakReply(msg)
                     processing = false
                     return
                 }
@@ -364,7 +394,7 @@ class MainActivity : ComponentActivity() {
                     matches.size == 1 -> { pendingCall = matches.first(); "Kya main ab " + matches.first().name + " ko call laga doon? Haan ya nahi boliye." }
                     else -> { pendingCallChoices = matches; "Ek se zyada number mile hain:\n" + matches.mapIndexed { i, c -> (i + 1).toString() + ". " + c.name + " - " + c.label + " - " + c.number }.joinToString("\n") + "\nNumber chuniye." }
                 }
-                history.add(Msg(false, msg)); if (speakerEnabled) voice.speak(msg)
+                history.add(Msg(false, msg)); if (speakerEnabled) speakReply(msg)
                 processing = false
                 return
             }
@@ -382,7 +412,7 @@ class MainActivity : ComponentActivity() {
                                 generated.mimeType
                             )
                         )
-                        if (speakerEnabled) voice.speak(generated.text)
+                        if (speakerEnabled) speakReply(generated.text)
                         status = "OM Pro taiyar hai"
                     } catch (e: Exception) {
                         history.add(
@@ -401,7 +431,7 @@ class MainActivity : ComponentActivity() {
                             try {
                                 val response = aiEngine.ask(t)
                                 history.add(Msg(false, response.text))
-                                if (speakerEnabled) voice.speak(response.text)
+                                if (speakerEnabled) speakReply(response.text)
                                 status = "OM Pro taiyar hai"
                             } catch (e: Exception) {
                                 history.add(
@@ -416,7 +446,7 @@ class MainActivity : ComponentActivity() {
                     else -> {
                         val r = handle(t)
                         history.add(Msg(false, r))
-                        if (speakerEnabled) voice.speak(r)
+                        if (speakerEnabled) speakReply(r)
                         status = "OM Pro taiyar hai"
                         processing = false
                     }
@@ -449,8 +479,23 @@ class MainActivity : ComponentActivity() {
         val perm = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { ok ->
-            if (ok) begin()
-            else status = "Microphone permission chahiye"
+            if (ok) {
+                wakePermissionGranted = true
+                status = "OM ko bulaiye..."
+            } else {
+                wakePermissionGranted = false
+                status = "Microphone permission chahiye"
+            }
+        }
+
+        val notificationPerm = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            notificationPermissionGranted = granted
+            if (!granted) {
+                wakeModeEnabled = false
+                status = "Wake Mode ke liye notification permission zaroori hai. Settings mein allow karein."
+            }
         }
 
         fun onMic() {
@@ -459,9 +504,54 @@ class MainActivity : ComponentActivity() {
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
             ) {
+                stopService(
+                    Intent(this@MainActivity, WakeWordService::class.java)
+                )
                 begin()
             } else {
                 perm.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+
+        LaunchedEffect(
+            processing,
+            wakeReplyPending,
+            wakeModeEnabled,
+            wakePermissionGranted,
+            notificationPermissionGranted,
+            listening
+        ) {
+            val serviceIntent = Intent(
+                this@MainActivity,
+                WakeWordService::class.java
+            ).setAction(WakeWordService.ACTION_START)
+
+            if (!wakeModeEnabled || processing || wakeReplyPending || listening) {
+                stopService(serviceIntent)
+                return@LaunchedEffect
+            }
+
+            if (!wakePermissionGranted) {
+                perm.launch(Manifest.permission.RECORD_AUDIO)
+                return@LaunchedEffect
+            }
+
+            if (
+                Build.VERSION.SDK_INT >= 33 &&
+                !notificationPermissionGranted
+            ) {
+                notificationPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return@LaunchedEffect
+            }
+
+            status = "OM ko bulaiye..."
+            try {
+                ContextCompat.startForegroundService(
+                    this@MainActivity,
+                    serviceIntent
+                )
+            } catch (e: Exception) {
+                status = "Wake Service start nahi ho paayi: ${e.message}"
             }
         }
 
@@ -852,8 +942,13 @@ class MainActivity : ComponentActivity() {
 
             Button(
                 onClick = {
+                    wakeModeEnabled = false
+                    stopService(
+                        Intent(this@MainActivity, WakeWordService::class.java)
+                    )
                     voice.stop()
                     listening = false
+                    wakeReplyPending = false
                     status = "Assistant stopped"
                 },
                 colors = ButtonDefaults.buttonColors(

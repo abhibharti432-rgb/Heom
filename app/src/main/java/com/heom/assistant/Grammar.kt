@@ -5,7 +5,7 @@ import org.json.JSONArray
 object Grammar {
     fun json(): String {
         val p = mutableListOf<String>()
-        val torch = listOf("टॉर्च", "टोर्च", "ताज", "तोज", "लाइट", "बत्ती")
+        val torch = listOf("टॉर्च", "टोर्च", "लाइट", "बत्ती")
         val tAct = listOf("जलाओ", "जला दो", "चालू करो", "ऑन करो", "बंद करो", "बंद कर दो", "बुझाओ", "ऑफ करो")
         for (w in torch) for (a in tAct) p += "$w $a"
         val moms = listOf("मम्मी", "मामी", "मां", "माँ", "मॉम")

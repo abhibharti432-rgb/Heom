@@ -34,7 +34,7 @@ object CommandParser {
             contact = contact.replace(Regex("\\s+"), " ").trim(' ', ',', '.', '?')
             if (contact.isNotBlank()) return Cmd.CallContact(contact)
         }
-        val torchWord = has(t, listOf("torch", "flashlight", "flash light", "light", "batti", "टॉर्च", "टोर्च", "टार्च", "तोर्च", "लाइट", "लाईट", "बत्ती", "ताज", "तोज"))
+        val torchWord = has(t, listOf("torch", "flashlight", "flash light", "light", "batti", "टॉर्च", "टोर्च", "टार्च", "तोर्च", "लाइट", "लाईट", "बत्ती"))
         if (torchWord && !has(t, listOf("camera", "gallery", "कैमरा", "गैलरी"))) {
             return if (has(t, offW)) Cmd.TorchOff else Cmd.TorchOn
         }
