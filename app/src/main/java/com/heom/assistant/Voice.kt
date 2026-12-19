@@ -174,6 +174,7 @@ class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
             }
 
             val recognizer = Recognizer(m, 16000.0f, phrases.toString())
+            val wakeErrorCallback = onError
             val listener = object : RecognitionListener {
                 override fun onPartialResult(h: String?) {
                     checkWake(h)
@@ -185,6 +186,22 @@ class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
 
                 override fun onFinalResult(h: String?) {
                     checkWake(h)
+                }
+
+                override fun onError(e: Exception) {
+                    stop()
+                    onState(false)
+                    wakeErrorCallback("Wake word mic error: ${e.message}")
+                }
+
+                override fun onTimeout() {
+                    stop()
+                    onState(false)
+                    mainHandler.post {
+                        if (!wakeTriggered) {
+                            startWakeWordListening(onWake, wakeErrorCallback, onState)
+                        }
+                    }
                 }
 
                 private fun checkWake(h: String?) {
@@ -267,7 +284,7 @@ class Voice(private val ctx: Context, private val onReady: () -> Unit = {}) {
                     }
                 }
 
-                override fun onError(e: Exception?) {
+                override fun onError(e: Exception) {
                     stop()
                     onState(false)
                     errorCallback("Mic error: ${e?.message}")

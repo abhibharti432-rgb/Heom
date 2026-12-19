@@ -470,8 +470,8 @@ class MainActivity : ComponentActivity() {
             status = "Sun raha hoon..."
 
             voice.listen(
-                onResult = { respond(it) },
-                onError = { status = it },
+                resultCallback = { respond(it) },
+                errorCallback = { status = it },
                 onState = { listening = it }
             )
         }
