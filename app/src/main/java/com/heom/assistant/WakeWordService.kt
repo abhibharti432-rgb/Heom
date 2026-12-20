@@ -8,9 +8,16 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class WakeWordService : Service() {
 
@@ -23,8 +30,13 @@ class WakeWordService : Service() {
 
     private lateinit var voice: Voice
     private lateinit var actions: Actions
+    private lateinit var aiEngine: AIEngine
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var running = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var retryAttempt = 0
+    private var retryScheduled = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var pendingCall: ContactNumber? = null
     private var pendingCallChoices = emptyList<ContactNumber>()
@@ -33,6 +45,7 @@ class WakeWordService : Service() {
         super.onCreate()
         actions = Actions(applicationContext)
         voice = Voice(applicationContext)
+        aiEngine = OMProAI.get(applicationContext)
         createNotificationChannel()
     }
 
@@ -66,7 +79,28 @@ class WakeWordService : Service() {
                 }
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
+    }
+
+    private fun scheduleWakeRetry() {
+        if (!running || retryScheduled) return
+
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            stopWakeService()
+            return
+        }
+
+        val delays = longArrayOf(1500L, 3000L, 6000L, 12000L, 30000L)
+        val delay = delays[retryAttempt.coerceIn(0, delays.lastIndex)]
+        retryAttempt = (retryAttempt + 1).coerceAtMost(delays.lastIndex)
+        retryScheduled = true
+
+        mainHandler.postDelayed({
+            retryScheduled = false
+            if (running) startWakeListening()
+        }, delay)
     }
 
     private fun createNotificationChannel() {
@@ -113,17 +147,14 @@ class WakeWordService : Service() {
         voice.startWakeWordListening(
             onWake = {
                 if (running) {
+                    retryAttempt = 0
                     voice.speak("Ji, boliye.") {
                         listenForCommand()
                     }
                 }
             },
             onError = {
-                if (running) {
-                    voice.speak("Wake Word mein dikkat hai. OM Pro kholkar dobara shuru karein.") {
-                        stopWakeService()
-                    }
-                }
+                if (running) scheduleWakeRetry()
             },
             onState = { }
         )
@@ -145,12 +176,10 @@ class WakeWordService : Service() {
                             }
                         }
                         message.contains("Model load ho raha hai") -> {
-                            startWakeListening()
+                            scheduleWakeRetry()
                         }
                         else -> {
-                            voice.speak("Mic mein dikkat aa gayi. OM Pro kholkar Wake Mode dobara shuru karein.") {
-                                stopWakeService()
-                            }
+                            scheduleWakeRetry()
                         }
                     }
                 }
@@ -271,7 +300,72 @@ class WakeWordService : Service() {
                     else "Alarm set nahi ho paaya."
                 )
 
-            else -> speakAndResume("Ji, ye command abhi Wake Mode mein available nahi hai.")
+            Cmd.Camera ->
+                speakAndResume(
+                    if (actions.camera()) "Camera khol raha hoon."
+                    else "Camera nahi khul paaya."
+                )
+
+            Cmd.Gallery ->
+                speakAndResume(
+                    if (actions.gallery()) "Gallery khol raha hoon."
+                    else "Gallery nahi khul paayi."
+                )
+
+            Cmd.YouTube ->
+                speakAndResume(
+                    if (actions.youtube()) "YouTube khol raha hoon."
+                    else "YouTube nahi khul paaya."
+                )
+
+            is Cmd.YouTubeMusic ->
+                speakAndResume(
+                    if (actions.youtubeSearch(command.query)) "YouTube par ${command.query} search kar raha hoon."
+                    else "YouTube search nahi khul paaya."
+                )
+
+            Cmd.WhatsApp ->
+                speakAndResume(
+                    if (actions.whatsapp()) "WhatsApp khol raha hoon."
+                    else "WhatsApp nahi khul paaya."
+                )
+
+            Cmd.Settings ->
+                speakAndResume(
+                    if (actions.settings()) "Settings khol raha hoon."
+                    else "Settings nahi khul paayi."
+                )
+
+            Cmd.Contacts ->
+                if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    speakAndResume("Contact permission chahiye. OM Pro kholkar permission dein.")
+                } else {
+                    speakAndResume(
+                        if (actions.contacts()) "Contacts khol raha hoon."
+                        else "Contacts nahi khul paaye."
+                    )
+                }
+
+            is Cmd.OpenApp ->
+                speakAndResume(
+                    if (actions.openAppByName(command.name)) "${command.name} khol raha hoon."
+                    else "${command.name} app nahi mil paayi."
+                )
+
+            is Cmd.Unknown -> {
+                serviceScope.launch {
+                    try {
+                        val response = aiEngine.ask(command.text)
+                        if (running) speakAndResume(response.text)
+                    } catch (e: Exception) {
+                        if (running) {
+                            speakAndResume("AI se jawab nahi mil paaya. Dobara poochiye.")
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -307,6 +401,9 @@ class WakeWordService : Service() {
 
     private fun stopWakeService() {
         running = false
+        mainHandler.removeCallbacksAndMessages(null)
+        retryScheduled = false
+        serviceScope.cancel()
         releaseWakeLock()
         voice.shutdown()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -315,6 +412,9 @@ class WakeWordService : Service() {
 
     override fun onDestroy() {
         running = false
+        mainHandler.removeCallbacksAndMessages(null)
+        retryScheduled = false
+        serviceScope.cancel()
         releaseWakeLock()
         if (::voice.isInitialized) voice.shutdown()
         super.onDestroy()

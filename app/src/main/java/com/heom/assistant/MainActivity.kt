@@ -284,11 +284,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val aiContext = remember { AIContext() }
         val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
         val personalMemory = remember { PersonalMemory(appContext) }
         val aiEngine = remember {
-            AIEngine(aiContext, GeminiBackendProvider(), personalMemory)
+            OMProAI.get(appContext)
         }
         val imageProvider = remember { ImageGenerationProvider() }
 
